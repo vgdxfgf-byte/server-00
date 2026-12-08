@@ -682,6 +682,11 @@ function FintechAppCore() {
       <ProfileModal
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}
+        onOpenAdminConsole={() => {
+          setIsProfileOpen(false);
+          switchRole('admin');
+          setActiveTab('admin');
+        }}
       />
 
       <TransactionDetailsDrawer

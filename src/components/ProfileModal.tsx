@@ -14,9 +14,10 @@ import {
 interface ProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenAdminConsole?: () => void;
 }
 
-export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) => {
+export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose, onOpenAdminConsole }) => {
   const {
     currentUser,
     users,
@@ -267,6 +268,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ isOpen, onClose }) =
                 Save Changes
               </button>
             </div>
+
+            {isAdminAccount && onOpenAdminConsole && (
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    onOpenAdminConsole();
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-semibold text-xs transition-colors cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>Open Admin Console</span>
+                </button>
+              </div>
+            )}
           </form>
         )}
 
