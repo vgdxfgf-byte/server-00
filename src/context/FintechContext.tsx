@@ -138,6 +138,18 @@ interface FintechContextType {
     note: string,
     notifyUser?: boolean
   ) => { success: boolean; error?: string };
+  resetUserWithdrawalLimit: (
+    userId: string,
+    options?: {
+      resetUsedToday?: boolean;
+      newDailyLimit?: number;
+      reason?: string;
+    }
+  ) => { success: boolean; error?: string };
+  resetAllUsersWithdrawalLimits: (options?: {
+    resetDailyCeilingToDefault?: boolean;
+    reason?: string;
+  }) => { success: boolean; error?: string; count?: number };
 
   // Admin-Managed Upcoming Withdraw List
   createUpcomingWithdrawal: (params: {
@@ -1932,6 +1944,209 @@ export const FintechProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { success: true };
   };
 
+  // SUPER ADMIN: Reset Withdrawal Limit for a Specific User (Used Today -> ₹0, and/or Restore/Set Daily Ceiling)
+  const resetUserWithdrawalLimit = (
+    userId: string,
+    options?: {
+      resetUsedToday?: boolean;
+      newDailyLimit?: number;
+      reason?: string;
+    }
+  ) => {
+    if (!isAdminAccount) {
+      sound.playWarning();
+      return { success: false, error: 'Only Super Admin can reset withdrawal limits.' };
+    }
+
+    const targetUser = users.find((u) => u.id === userId);
+    if (!targetUser) {
+      sound.playWarning();
+      return { success: false, error: 'Target user account not found.' };
+    }
+
+    const resetUsedToday = options?.resetUsedToday !== false;
+    const hasNewDailyLimit =
+      options?.newDailyLimit !== undefined && !isNaN(Number(options.newDailyLimit));
+    const parsedDailyLimit = hasNewDailyLimit
+      ? Math.round(Number(options?.newDailyLimit) * 100) / 100
+      : undefined;
+
+    if (!resetUsedToday && parsedDailyLimit === undefined) {
+      sound.playWarning();
+      return { success: false, error: 'Select at least one limit reset option.' };
+    }
+
+    if (parsedDailyLimit !== undefined && parsedDailyLimit < 0) {
+      sound.playWarning();
+      return { success: false, error: 'Daily withdrawal limit cannot be negative.' };
+    }
+
+    const rawReason = (options?.reason || '').trim();
+    const cleanReason = (
+      rawReason.length >= 5 ? rawReason : 'Super Admin daily withdrawal limit reset'
+    ).slice(0, 500);
+
+    const nowIso = new Date().toISOString();
+    const dateStamp = nowIso.slice(0, 10).replace(/-/g, '');
+    const userUpdates: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    const batch = writeBatch(db);
+    const summaryParts: string[] = [];
+
+    if (resetUsedToday) {
+      userUpdates.withdrawnToday = 0;
+      const prevUsed = targetUser.withdrawnToday ?? 0;
+      summaryParts.push(`Used Today: ₹${prevUsed.toLocaleString('en-IN')} → ₹0`);
+      const adjId = `ADJ-${dateStamp}-${Math.floor(1000 + Math.random() * 9000)}`;
+      batch.set(
+        doc(db, 'adjustments', adjId),
+        cleanUndefined({
+          id: adjId,
+          userId,
+          userName: targetUser.name.slice(0, 100),
+          userEmail: targetUser.email.slice(0, 150),
+          type: 'set_fixed',
+          targetFund: 'withdrawnToday',
+          previousBalance: prevUsed,
+          adjustmentAmount: prevUsed,
+          newBalance: 0,
+          reason: cleanReason,
+          adminName: 'Super Admin',
+          timestamp: nowIso,
+          createdAt: serverTimestamp(),
+        })
+      );
+    }
+
+    if (parsedDailyLimit !== undefined) {
+      userUpdates.dailyWithdrawalLimit = parsedDailyLimit;
+      const prevLimit = targetUser.dailyWithdrawalLimit ?? 0;
+      summaryParts.push(
+        `Daily Limit: ₹${prevLimit.toLocaleString('en-IN')} → ₹${parsedDailyLimit.toLocaleString('en-IN')}`
+      );
+      const adjIdLimit = `ADJ-${dateStamp}-${Math.floor(1000 + Math.random() * 9000)}L`;
+      batch.set(
+        doc(db, 'adjustments', adjIdLimit),
+        cleanUndefined({
+          id: adjIdLimit,
+          userId,
+          userName: targetUser.name.slice(0, 100),
+          userEmail: targetUser.email.slice(0, 150),
+          type: 'set_fixed',
+          targetFund: 'dailyWithdrawalLimit',
+          previousBalance: prevLimit,
+          adjustmentAmount: Math.abs(parsedDailyLimit - prevLimit),
+          newBalance: parsedDailyLimit,
+          reason: cleanReason,
+          adminName: 'Super Admin',
+          timestamp: nowIso,
+          createdAt: serverTimestamp(),
+        })
+      );
+    }
+
+    batch.update(doc(db, 'users', userId), userUpdates);
+
+    sound.playSuccess();
+    batch
+      .commit()
+      .catch((err) => handleFirestoreError(err, OperationType.WRITE, `users/${userId}`));
+
+    const effectiveLimit =
+      parsedDailyLimit !== undefined ? parsedDailyLimit : targetUser.dailyWithdrawalLimit;
+
+    writeNotificationDoc(
+      userId,
+      'Withdrawal Limit Reset',
+      `Super Admin reset your daily withdrawal quota (${summaryParts.join(' · ')}). Available daily limit is now ₹${effectiveLimit.toLocaleString(
+        'en-IN'
+      )}. Reason: ${cleanReason}`,
+      'balance'
+    );
+
+    writeAdminLogDoc(
+      'RESET_WITHDRAWAL_LIMIT',
+      `Reset withdrawal limit for ${targetUser.name} (${userId}): ${summaryParts.join(' | ')}. Reason: "${cleanReason}".`,
+      userId
+    );
+
+    return { success: true };
+  };
+
+  // SUPER ADMIN: Reset Withdrawal Limits for ALL Users
+  const resetAllUsersWithdrawalLimits = (options?: {
+    resetDailyCeilingToDefault?: boolean;
+    reason?: string;
+  }) => {
+    if (!isAdminAccount) {
+      sound.playWarning();
+      return { success: false, error: 'Only Super Admin can reset withdrawal limits.' };
+    }
+
+    if (users.length === 0) {
+      return { success: false, error: 'No user accounts found to reset.' };
+    }
+
+    const resetCeiling = Boolean(options?.resetDailyCeilingToDefault);
+    const defaultCeiling = Math.max(0, Number(feeConfig.dailyCeilingLimit || 500000));
+    const rawReason = (options?.reason || '').trim();
+    const cleanReason = (
+      rawReason.length >= 5 ? rawReason : 'Super Admin bulk daily withdrawal limit reset'
+    ).slice(0, 500);
+
+    const batch = writeBatch(db);
+    let affectedCount = 0;
+
+    users.forEach((u) => {
+      const needsUsedReset = (u.withdrawnToday ?? 0) > 0;
+      const needsCeilingReset = resetCeiling && u.dailyWithdrawalLimit !== defaultCeiling;
+      if (needsUsedReset || needsCeilingReset) {
+        const updates: Record<string, unknown> = {
+          withdrawnToday: 0,
+          updatedAt: serverTimestamp(),
+        };
+        if (resetCeiling) {
+          updates.dailyWithdrawalLimit = defaultCeiling;
+        }
+        batch.update(doc(db, 'users', u.id), updates);
+        affectedCount += 1;
+      }
+    });
+
+    sound.playSuccess();
+    if (affectedCount > 0) {
+      batch
+        .commit()
+        .catch((err) => handleFirestoreError(err, OperationType.WRITE, 'users/bulk-reset-limits'));
+
+      users.forEach((u) => {
+        const needsUsedReset = (u.withdrawnToday ?? 0) > 0;
+        const needsCeilingReset = resetCeiling && u.dailyWithdrawalLimit !== defaultCeiling;
+        if (needsUsedReset || needsCeilingReset) {
+          const nextLimit = resetCeiling ? defaultCeiling : u.dailyWithdrawalLimit;
+          writeNotificationDoc(
+            u.id,
+            'Daily Withdrawal Limit Reset',
+            `Super Admin reset your daily withdrawal usage to ₹0. Your available daily limit is ₹${nextLimit.toLocaleString(
+              'en-IN'
+            )}.`,
+            'balance'
+          );
+        }
+      });
+    }
+
+    writeAdminLogDoc(
+      'RESET_ALL_WITHDRAWAL_LIMITS',
+      `Bulk withdrawal limit reset executed across ${affectedCount} affected user(s)${
+        resetCeiling ? ` (daily ceiling restored to ₹${defaultCeiling.toLocaleString('en-IN')})` : ' (used today cleared to ₹0)'
+      }. Reason: "${cleanReason}".`
+    );
+
+    return { success: true, count: affectedCount };
+  };
+
   // SUPER ADMIN: Upcoming Withdraw List CRUD
   const createUpcomingWithdrawal = ({
     targetUserId,
@@ -2731,6 +2946,8 @@ export const FintechProvider: React.FC<{ children: React.ReactNode }> = ({ child
         deleteTransaction,
         adjustUserBalance,
         updatePendingFundNote,
+        resetUserWithdrawalLimit,
+        resetAllUsersWithdrawalLimits,
         createUpcomingWithdrawal,
         updateUpcomingWithdrawal,
         deleteUpcomingWithdrawal,

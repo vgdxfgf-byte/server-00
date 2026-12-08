@@ -53,6 +53,8 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
     updateWithdrawalAdminNote,
     adjustUserBalance,
     updatePendingFundNote,
+    resetUserWithdrawalLimit,
+    resetAllUsersWithdrawalLimits,
     upcomingWithdrawals,
     createUpcomingWithdrawal,
     updateUpcomingWithdrawal,
@@ -133,6 +135,16 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
   // Delete User Account Modal State
   const [deletingUser, setDeletingUser] = useState<User | null>(null);
   const [userActionFeedback, setUserActionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // Reset Withdrawal Limit Modal States (Single User & All Users)
+  const [resettingLimitUser, setResettingLimitUser] = useState<User | null>(null);
+  const [resetUsedTodayChecked, setResetUsedTodayChecked] = useState<boolean>(true);
+  const [updateDailyCeilingChecked, setUpdateDailyCeilingChecked] = useState<boolean>(false);
+  const [resetDailyLimitStr, setResetDailyLimitStr] = useState<string>('500000');
+  const [resetLimitReason, setResetLimitReason] = useState<string>('Super Admin daily withdrawal limit reset');
+  const [resetAllLimitsModalOpen, setResetAllLimitsModalOpen] = useState<boolean>(false);
+  const [resetAllCeilingChecked, setResetAllCeilingChecked] = useState<boolean>(false);
+  const [resetAllReason, setResetAllReason] = useState<string>('Super Admin bulk daily withdrawal limit reset');
 
   // Balance Adjustment Form State
   const [selectedUserId, setSelectedUserId] = useState<string>(users[0]?.id || '');
@@ -477,6 +489,65 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
       });
       setDeletingUser(null);
       setTimeout(() => setUserActionFeedback(null), 4500);
+    }
+  };
+
+  const openResetLimitModal = (targetUser: User) => {
+    sound.playClick();
+    setResettingLimitUser(targetUser);
+    setResetUsedTodayChecked(true);
+    setUpdateDailyCeilingChecked(false);
+    setResetDailyLimitStr(String(feeConfig.dailyCeilingLimit || targetUser.dailyWithdrawalLimit || 500000));
+    setResetLimitReason('Super Admin daily withdrawal limit reset');
+  };
+
+  const handleResetUserLimitSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resettingLimitUser) return;
+
+    const parsedLimit = updateDailyCeilingChecked ? parseFloat(resetDailyLimitStr) : undefined;
+    const res = resetUserWithdrawalLimit(resettingLimitUser.id, {
+      resetUsedToday: resetUsedTodayChecked,
+      newDailyLimit: parsedLimit,
+      reason: resetLimitReason,
+    });
+
+    if (res.success) {
+      const msg = `Withdrawal limit reset for ${resettingLimitUser.name}${
+        resetUsedTodayChecked ? ' (Used Today → ₹0)' : ''
+      }${parsedLimit !== undefined ? ` (Daily Limit → ₹${parsedLimit.toLocaleString('en-IN')})` : ''}.`;
+      setUserActionFeedback({ type: 'success', message: msg });
+      setNoteSaveFeedback(msg);
+      setResettingLimitUser(null);
+      setTimeout(() => {
+        setUserActionFeedback(null);
+        setNoteSaveFeedback(null);
+      }, 4500);
+    } else {
+      setUserActionFeedback({ type: 'error', message: res.error || 'Failed to reset withdrawal limit.' });
+      setTimeout(() => setUserActionFeedback(null), 4500);
+    }
+  };
+
+  const handleResetAllLimitsSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = resetAllUsersWithdrawalLimits({
+      resetDailyCeilingToDefault: resetAllCeilingChecked,
+      reason: resetAllReason,
+    });
+    if (res.success) {
+      const count = res.count ?? 0;
+      const msg =
+        count > 0
+          ? `Reset daily withdrawal limits for ${count} user account${count === 1 ? '' : 's'}.`
+          : 'All user accounts already have ₹0 used today and matching daily limits.';
+      setUserActionFeedback({ type: 'success', message: msg });
+      setNoteSaveFeedback(msg);
+      setResetAllLimitsModalOpen(false);
+      setTimeout(() => {
+        setUserActionFeedback(null);
+        setNoteSaveFeedback(null);
+      }, 4500);
     }
   };
 
@@ -1287,9 +1358,22 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
             <div className="lg:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">Active User Balances, Pending Funds &amp; Notes</h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Live ledger balances and Admin Pending Fund message notes across all accounts</p>
+                  <h3 className="font-bold text-slate-900 dark:text-white text-base">Active User Balances, Daily Limits &amp; Pending Notes</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Live ledger balances, daily withdrawal limits, and Admin Pending Fund notes across all accounts</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setResetAllCeilingChecked(false);
+                    setResetAllReason('Super Admin bulk daily withdrawal limit reset');
+                    setResetAllLimitsModalOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-950/80 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset All Daily Limits</span>
+                </button>
               </div>
 
               {noteSaveFeedback && (
@@ -1306,6 +1390,7 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
                       <th className="py-3 px-4">User</th>
                       <th className="py-3 px-4 text-right">Available Balance</th>
                       <th className="py-3 px-4 text-right">Pending Fund</th>
+                      <th className="py-3 px-4">Daily Withdrawal Limit</th>
                       <th className="py-3 px-4">Pending Fund Note</th>
                       <th className="py-3 px-4 text-right">Total Settled</th>
                       <th className="py-3 px-4">Status</th>
@@ -1323,6 +1408,27 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
                         </td>
                         <td className="py-3 px-4 text-right font-mono font-bold text-amber-600 dark:text-amber-400">
                           ₹{u.pendingWithdrawals.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="font-mono text-[11px]">
+                              <span className="font-bold text-slate-900 dark:text-white">
+                                ₹{u.withdrawnToday.toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-slate-400">
+                                {' / '}₹{u.dailyWithdrawalLimit.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => openResetLimitModal(u)}
+                              className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                              title={`Reset daily withdrawal limit for ${u.name}`}
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Reset</span>
+                            </button>
+                          </div>
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2">
@@ -1733,13 +1839,28 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
         {/* SECTION 4: USER DIRECTORY & PAYOUT ACCOUNTS */}
         {currentSection === 'users' && (
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-xs space-y-4">
-            <div>
-              <h3 className="font-bold text-slate-900 dark:text-white text-base mb-1">
-                User Directory &amp; Admin-Assigned Beneficiary Accounts
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Only Super Admin can add bank or UPI beneficiary accounts to users. Manage KYC statuses, freeze/unfreeze accounts, and assign or remove payout accounts.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base mb-1">
+                  User Directory &amp; Admin-Assigned Beneficiary Accounts
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Only Super Admin can add bank or UPI beneficiary accounts to users. Manage KYC statuses, reset daily withdrawal limits, freeze/unfreeze accounts, and assign or remove payout accounts.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setResetAllCeilingChecked(false);
+                  setResetAllReason('Super Admin bulk daily withdrawal limit reset');
+                  setResetAllLimitsModalOpen(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset All Daily Limits</span>
+              </button>
             </div>
 
             {payoutDeleteSuccess && (
@@ -1861,6 +1982,29 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
                         >
                           <MessageSquare className="w-3 h-3 text-amber-500" />
                           <span>{u.pendingFundNote ? 'Edit Pending Note' : 'Pending Note'}</span>
+                        </button>
+                      </div>
+
+                      {/* Daily Withdrawal Limit & Reset Control */}
+                      <div className="col-span-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-slate-400 block text-[11px]">
+                            Daily Withdrawal Limit:{' '}
+                            <strong className="font-mono text-slate-900 dark:text-white">
+                              ₹{u.withdrawnToday.toLocaleString('en-IN')} / ₹{u.dailyWithdrawalLimit.toLocaleString('en-IN')}
+                            </strong>
+                          </span>
+                          <span className="text-[10px] font-mono text-indigo-600 dark:text-indigo-400">
+                            Remaining today: ₹{Math.max(0, u.dailyWithdrawalLimit - u.withdrawnToday).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openResetLimitModal(u)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>Reset Limit</span>
                         </button>
                       </div>
                     </div>
@@ -3310,6 +3454,216 @@ export const AdminConsole: React.FC<{ onExitAdmin: () => void }> = ({ onExitAdmi
                   className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer shadow-sm"
                 >
                   Assign UPI Beneficiary
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin-Only: Reset Single User Withdrawal Limit Modal */}
+      {resettingLimitUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-md w-full shadow-2xl">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 flex items-center justify-center">
+                <RotateCcw className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                  Reset Withdrawal Limit
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Manage daily quota for <strong className="text-slate-700 dark:text-slate-200">{resettingLimitUser.name}</strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="my-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Used Limit Today:</span>
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                  ₹{resettingLimitUser.withdrawnToday.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500 dark:text-slate-400">Current Daily Limit:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">
+                  ₹{resettingLimitUser.dailyWithdrawalLimit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+              <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-slate-700">
+                <span className="text-slate-500 dark:text-slate-400">Remaining Quota Today:</span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  ₹{Math.max(0, resettingLimitUser.dailyWithdrawalLimit - resettingLimitUser.withdrawnToday).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleResetUserLimitSubmit} className="space-y-3.5">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={resetUsedTodayChecked}
+                  onChange={(e) => setResetUsedTodayChecked(e.target.checked)}
+                  className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                />
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white block">
+                    Reset &quot;Used Today&quot; to ₹0.00
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Immediately restores 100% of this user&apos;s remaining withdrawal quota for today.
+                  </span>
+                </div>
+              </label>
+
+              <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+                <label className="flex items-start gap-2.5 cursor-pointer text-xs">
+                  <input
+                    type="checkbox"
+                    checked={updateDailyCeilingChecked}
+                    onChange={(e) => setUpdateDailyCeilingChecked(e.target.checked)}
+                    className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <div>
+                    <span className="font-semibold text-slate-900 dark:text-white block">
+                      Also Reset / Change Daily Limit Ceiling
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Set a new daily withdrawal limit (Platform default: ₹{(feeConfig.dailyCeilingLimit || 500000).toLocaleString('en-IN')}).
+                    </span>
+                  </div>
+                </label>
+
+                {updateDailyCeilingChecked && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="number"
+                      min="0"
+                      step="100"
+                      required
+                      value={resetDailyLimitStr}
+                      onChange={(e) => setResetDailyLimitStr(e.target.value)}
+                      className="flex-1 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setResetDailyLimitStr(String(feeConfig.dailyCeilingLimit || 500000))}
+                      className="px-2.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-300 cursor-pointer shrink-0"
+                    >
+                      Default
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Audit Reason
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  value={resetLimitReason}
+                  onChange={(e) => setResetLimitReason(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setResettingLimitUser(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!resetUsedTodayChecked && !updateDailyCeilingChecked}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white cursor-pointer shadow-sm inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Confirm Limit Reset</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin-Only: Bulk Reset ALL Users Withdrawal Limits Modal */}
+      {resetAllLimitsModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-md w-full shadow-2xl">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950/60 flex items-center justify-center">
+                <RotateCcw className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                  Reset All Users&apos; Daily Limits
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Clear today&apos;s withdrawn usage across all {users.length} accounts in Firestore
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleResetAllLimitsSubmit} className="mt-4 space-y-3.5">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                This will reset <strong>Used Limit Today</strong> to <strong>₹0.00</strong> for every user account so their full daily withdrawal quota is immediately available.
+              </p>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={resetAllCeilingChecked}
+                  onChange={(e) => setResetAllCeilingChecked(e.target.checked)}
+                  className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500"
+                />
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white block">
+                    Also restore every user&apos;s daily limit ceiling to platform default (₹{(feeConfig.dailyCeilingLimit || 500000).toLocaleString('en-IN')})
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Leave unchecked to keep each user&apos;s existing custom daily limit amount.
+                  </span>
+                </div>
+              </label>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                  Audit Reason
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  value={resetAllReason}
+                  onChange={(e) => setResetAllReason(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setResetAllLimitsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer shadow-sm inline-flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset All Daily Limits</span>
                 </button>
               </div>
             </form>
