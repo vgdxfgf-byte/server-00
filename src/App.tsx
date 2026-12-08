@@ -6,7 +6,6 @@ import { AdminConsole } from './components/AdminConsole';
 import { WithdrawalModal } from './components/WithdrawalModal';
 import { BeneficiaryModal } from './components/BeneficiaryModal';
 import { ProfileModal } from './components/ProfileModal';
-import { ApkGuideModal } from './components/ApkGuideModal';
 import { TransactionReceiptModal } from './components/TransactionReceiptModal';
 import { TransactionDetailsDrawer } from './components/TransactionDetailsDrawer';
 import { WithdrawalRequest } from './types';
@@ -589,7 +588,6 @@ function FintechAppCore() {
   const [preselectedUpcomingId, setPreselectedUpcomingId] = useState<string | null>(null);
   const [isBeneficiaryOpen, setIsBeneficiaryOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [isApkOpen, setIsApkOpen] = useState(false);
   const [selectedTxn, setSelectedTxn] = useState<WithdrawalRequest | null>(null);
   const [receiptTxn, setReceiptTxn] = useState<WithdrawalRequest | null>(null);
 
@@ -629,7 +627,6 @@ function FintechAppCore() {
         setActiveTab={setActiveTab}
         onOpenWithdrawModal={() => setIsWithdrawOpen(true)}
         onOpenProfileModal={() => setIsProfileOpen(true)}
-        onOpenApkModal={() => setIsApkOpen(true)}
         onSelectTxnId={handleSelectTxnId}
       />
 
@@ -685,11 +682,6 @@ function FintechAppCore() {
       <ProfileModal
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}
-      />
-
-      <ApkGuideModal
-        isOpen={isApkOpen}
-        onClose={() => setIsApkOpen(false)}
       />
 
       <TransactionDetailsDrawer

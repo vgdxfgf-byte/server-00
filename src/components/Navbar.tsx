@@ -1,6 +1,6 @@
 import React from 'react';
 import { useFintech } from '../context/FintechContext';
-import { Sun, Moon, Shield, ArrowUpRight, Smartphone, Lock } from 'lucide-react';
+import { Sun, Moon, Shield, ArrowUpRight, Lock } from 'lucide-react';
 import { NotificationsPopover } from './NotificationsPopover';
 import { sound } from '../utils/audio';
 
@@ -9,7 +9,6 @@ interface NavbarProps {
   setActiveTab: (tab: 'dashboard' | 'withdraw' | 'beneficiaries' | 'admin') => void;
   onOpenWithdrawModal: () => void;
   onOpenProfileModal: () => void;
-  onOpenApkModal: () => void;
   onSelectTxnId?: (txnId: string) => void;
 }
 
@@ -18,7 +17,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   onOpenWithdrawModal,
   onOpenProfileModal,
-  onOpenApkModal,
   onSelectTxnId,
 }) => {
   const { currentRole, isAdminAccount, switchRole, theme, toggleTheme, currentUser, withdrawals, securityConfig, lockApp } = useFintech();
@@ -173,19 +171,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             </div>
           )}
-
-          {/* Android APK Button */}
-          <button
-            onClick={() => {
-              sound.playClick();
-              onOpenApkModal();
-            }}
-            className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer"
-            title="Install Android App / Download APK"
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            <span>Android APK</span>
-          </button>
 
           {/* Quick Withdraw CTA */}
           <button
